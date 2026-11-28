@@ -78,6 +78,79 @@ CREATE POLICY financial_periods_write ON public.financial_periods
     OR public.is_super_admin()
   );
 
+CREATE OR REPLACE FUNCTION public.guard_financial_period()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    IF EXISTS (
+      SELECT 1
+      FROM public.financial_transactions
+      WHERE school_id = OLD.school_id
+        AND posting_status IN ('posted', 'reversed')
+        AND transaction_date BETWEEN OLD.start_date AND OLD.end_date
+    ) THEN
+      RAISE EXCEPTION 'A financial period containing posted transactions cannot be deleted';
+    END IF;
+    RETURN OLD;
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM public.financial_periods AS period
+    WHERE period.school_id = NEW.school_id
+      AND period.id IS DISTINCT FROM NEW.id
+      AND daterange(period.start_date, period.end_date, '[]')
+        && daterange(NEW.start_date, NEW.end_date, '[]')
+  ) THEN
+    RAISE EXCEPTION 'Financial periods for a school cannot overlap';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_financial_periods_guard
+  BEFORE INSERT OR UPDATE OR DELETE ON public.financial_periods
+  FOR EACH ROW EXECUTE FUNCTION public.guard_financial_period();
+
+CREATE OR REPLACE FUNCTION public.guard_chart_account()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  parent_code text;
+BEGIN
+  IF NEW.parent_account_id IS NOT NULL THEN
+    SELECT account_code INTO parent_code
+    FROM public.chart_of_accounts
+    WHERE id = NEW.parent_account_id
+      AND school_id = NEW.school_id
+      AND id IS DISTINCT FROM NEW.id;
+    IF parent_code IS NULL OR NEW.account_code NOT LIKE parent_code || '%' THEN
+      RAISE EXCEPTION 'A parent account must belong to this school and be a code prefix';
+    END IF;
+  END IF;
+
+  IF TG_OP = 'UPDATE' AND auth.uid() IS NOT NULL AND (
+    NEW.school_id IS DISTINCT FROM OLD.school_id
+    OR NEW.account_code IS DISTINCT FROM OLD.account_code
+    OR NEW.account_type IS DISTINCT FROM OLD.account_type
+    OR NEW.normal_balance IS DISTINCT FROM OLD.normal_balance
+    OR NEW.parent_account_id IS DISTINCT FROM OLD.parent_account_id
+  ) AND EXISTS (
+    SELECT 1 FROM public.journal_entry_lines WHERE account_id = OLD.id
+  ) THEN
+    RAISE EXCEPTION 'An account used by journal entries cannot be reclassified or renumbered';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_chart_accounts_guard
+  BEFORE INSERT OR UPDATE ON public.chart_of_accounts
+  FOR EACH ROW EXECUTE FUNCTION public.guard_chart_account();
+
 ALTER TABLE public.journal_entries
   DROP CONSTRAINT IF EXISTS journal_entries_source_check;
 
@@ -379,6 +452,8 @@ CREATE TRIGGER trg_payments_reverse_journal
   AFTER UPDATE OF is_reversed ON public.payments
   FOR EACH ROW EXECUTE FUNCTION public.reverse_payment_journal();
 
+REVOKE ALL ON FUNCTION public.clear_school_journal(uuid) FROM PUBLIC, authenticated;
+
 REVOKE ALL ON FUNCTION public.seed_school_chart_of_accounts(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.seed_school_chart_of_accounts(uuid) TO authenticated, service_role;
 
@@ -469,12 +544,28 @@ $$;
 REVOKE ALL ON FUNCTION public.post_journal_entry(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.post_journal_entry(uuid) TO authenticated, service_role;
 
+CREATE OR REPLACE FUNCTION public.require_draft_journal_insert()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF NEW.status <> 'draft' THEN
+    RAISE EXCEPTION 'Journal entries must be created as drafts and posted through the financial transaction engine';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_journal_entries_require_draft
+  BEFORE INSERT ON public.journal_entries
+  FOR EACH ROW EXECUTE FUNCTION public.require_draft_journal_insert();
+
 CREATE OR REPLACE FUNCTION public.prevent_posted_journal_edit()
 RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 BEGIN
-  IF OLD.status = 'posted' AND NEW.status = 'posted'
+  IF OLD.status IN ('posted', 'reversed') AND NEW.status = OLD.status
     AND OLD.financial_transaction_id IS NULL
     AND NEW.financial_transaction_id IS NOT NULL
     AND NEW.school_id IS NOT DISTINCT FROM OLD.school_id
@@ -489,6 +580,7 @@ BEGIN
     AND NEW.posted_by IS NOT DISTINCT FROM OLD.posted_by
     AND NEW.posted_at IS NOT DISTINCT FROM OLD.posted_at
     AND NEW.reversed_by_entry_id IS NOT DISTINCT FROM OLD.reversed_by_entry_id
+    AND NEW.created_at IS NOT DISTINCT FROM OLD.created_at
     AND EXISTS (
       SELECT 1
       FROM public.financial_transactions AS transaction
@@ -515,6 +607,7 @@ BEGIN
       OR NEW.created_by IS DISTINCT FROM OLD.created_by
       OR NEW.posted_by IS DISTINCT FROM OLD.posted_by
       OR NEW.posted_at IS DISTINCT FROM OLD.posted_at
+      OR NEW.created_at IS DISTINCT FROM OLD.created_at
       OR NEW.financial_transaction_id IS DISTINCT FROM OLD.financial_transaction_id
       OR NOT EXISTS (
         SELECT 1
@@ -568,6 +661,39 @@ AS $$
 BEGIN
   IF TG_OP = 'DELETE' THEN
     RAISE EXCEPTION 'Financial transactions cannot be deleted';
+  END IF;
+  IF OLD.posting_status = 'reversed'
+    AND OLD.reversal_reference IS NULL
+    AND NEW.reversal_reference IS NOT NULL
+    AND NEW.school_id IS NOT DISTINCT FROM OLD.school_id
+    AND NEW.transaction_reference IS NOT DISTINCT FROM OLD.transaction_reference
+    AND NEW.source_module IS NOT DISTINCT FROM OLD.source_module
+    AND NEW.source_record_id IS NOT DISTINCT FROM OLD.source_record_id
+    AND NEW.transaction_date IS NOT DISTINCT FROM OLD.transaction_date
+    AND NEW.description IS NOT DISTINCT FROM OLD.description
+    AND NEW.amount IS NOT DISTINCT FROM OLD.amount
+    AND NEW.payment_method IS NOT DISTINCT FROM OLD.payment_method
+    AND NEW.created_by IS NOT DISTINCT FROM OLD.created_by
+    AND NEW.approved_by IS NOT DISTINCT FROM OLD.approved_by
+    AND NEW.posting_status IS NOT DISTINCT FROM OLD.posting_status
+    AND NEW.journal_entry_id IS NOT DISTINCT FROM OLD.journal_entry_id
+    AND NEW.created_at IS NOT DISTINCT FROM OLD.created_at
+    AND EXISTS (
+      SELECT 1
+      FROM public.financial_transactions AS reversal
+      JOIN public.journal_entries AS original_entry
+        ON original_entry.id = OLD.journal_entry_id
+        AND original_entry.status = 'reversed'
+      JOIN public.journal_entries AS reversal_entry
+        ON reversal_entry.id = reversal.journal_entry_id
+        AND reversal_entry.source_reference_id = original_entry.id
+        AND reversal_entry.status = 'posted'
+      WHERE reversal.id = NEW.reversal_reference
+        AND reversal.school_id = OLD.school_id
+        AND reversal.posting_status = 'posted'
+    )
+  THEN
+    RETURN NEW;
   END IF;
   IF OLD.posting_status IN ('posted', 'reversed')
     AND (
@@ -745,6 +871,8 @@ BEGIN
     FOR UPDATE;
     IF existing_transaction.amount <> transaction_amount
       OR existing_transaction.transaction_date <> coalesce(_transaction_date, current_date)
+      OR existing_transaction.description <> btrim(_description)
+      OR existing_transaction.payment_method IS DISTINCT FROM nullif(btrim(_payment_method), '')
     THEN
       RAISE EXCEPTION 'The source record was already posted with different transaction values';
     END IF;
@@ -879,7 +1007,7 @@ BEGIN
   WHERE id = original.financial_transaction_id
   FOR UPDATE;
 
-  IF EXISTS (
+  IF coalesce(auth.role(), '') <> 'service_role' AND EXISTS (
     SELECT 1
     FROM public.financial_periods
     WHERE school_id = original.school_id
@@ -985,8 +1113,28 @@ SELECT
   entry.school_id,
   'FTX-' || to_char(entry.entry_date, 'YYYY') || '-'
     || upper(substr(replace(entry.id::text, '-', ''), 1, 12)),
-  entry.source,
-  coalesce(entry.source_reference_id, entry.id),
+  CASE
+    WHEN entry.source = 'other'
+      AND EXISTS (
+        SELECT 1
+        FROM public.journal_entries AS original
+        WHERE original.id = entry.source_reference_id
+          AND original.status = 'reversed'
+      )
+    THEN 'legacy_reversal'
+    ELSE entry.source
+  END,
+  CASE
+    WHEN entry.source = 'other'
+      AND EXISTS (
+        SELECT 1
+        FROM public.journal_entries AS original
+        WHERE original.id = entry.source_reference_id
+          AND original.status = 'reversed'
+      )
+    THEN entry.id
+    ELSE coalesce(entry.source_reference_id, entry.id)
+  END,
   entry.entry_date,
   entry.narration,
   totals.debit_total::numeric(14, 2),
@@ -1009,6 +1157,60 @@ SET financial_transaction_id = transaction.id
 FROM public.financial_transactions AS transaction
 WHERE transaction.journal_entry_id = entry.id
   AND entry.financial_transaction_id IS NULL;
+
+UPDATE public.financial_transactions AS original
+SET reversal_reference = reversal.id
+FROM public.journal_entries AS original_entry
+JOIN public.journal_entries AS reversal_entry
+  ON reversal_entry.source_reference_id = original_entry.id
+  AND reversal_entry.status = 'posted'
+JOIN public.financial_transactions AS reversal
+  ON reversal.journal_entry_id = reversal_entry.id
+  AND reversal.posting_status = 'posted'
+WHERE original.journal_entry_id = original_entry.id
+  AND original.posting_status = 'reversed'
+  AND original.reversal_reference IS NULL
+  AND original_entry.status = 'reversed';
+
+DO $$
+DECLARE
+  source_row record;
+BEGIN
+  PERFORM set_config('request.jwt.claim.role', 'service_role', true);
+
+  FOR source_row IN
+    SELECT transaction.journal_entry_id
+    FROM public.payments AS payment
+    JOIN public.financial_transactions AS transaction
+      ON transaction.school_id = payment.school_id
+      AND transaction.source_module = 'fees_module'
+      AND transaction.source_record_id = payment.id
+      AND transaction.posting_status = 'posted'
+    WHERE payment.is_reversed
+  LOOP
+    PERFORM public.reverse_journal_entry(
+      source_row.journal_entry_id,
+      'Migration reversal for receipt'
+    );
+  END LOOP;
+
+  FOR source_row IN
+    SELECT transaction.journal_entry_id
+    FROM public.invoices AS invoice
+    JOIN public.financial_transactions AS transaction
+      ON transaction.school_id = invoice.school_id
+      AND transaction.source_module = 'fees_module'
+      AND transaction.source_record_id = invoice.id
+      AND transaction.posting_status = 'posted'
+    WHERE invoice.status = 'void'
+  LOOP
+    PERFORM public.reverse_journal_entry(
+      source_row.journal_entry_id,
+      'Migration reversal for void invoice'
+    );
+  END LOOP;
+END;
+$$;
 
 CREATE OR REPLACE FUNCTION public.create_finance_journal_entry(
   _school_id uuid,
@@ -1099,6 +1301,8 @@ DECLARE
   outstanding_amount numeric(14, 2);
   lines jsonb;
 BEGIN
+  PERFORM public.seed_school_chart_of_accounts(NEW.school_id);
+
   cash_account_code := CASE NEW.method
     WHEN 'mpesa' THEN '1130'
     WHEN 'cash' THEN '1110'
@@ -1194,6 +1398,9 @@ BEGIN
   THEN
     RAISE EXCEPTION 'You are not allowed to recognize school fee income for this school';
   END IF;
+  IF coalesce(_earned_through, current_date) > current_date THEN
+    RAISE EXCEPTION 'School fee income cannot be recognized before the service period begins';
+  END IF;
 
   FOR invoice_row IN
     SELECT invoice.id, invoice.total, invoice.term_id, invoice.issue_date
@@ -1233,6 +1440,54 @@ BEGIN
           'credit', 0, 'description', 'Release deferred school fees'),
         jsonb_build_object('account_code', '4100', 'debit', 0,
           'credit', invoice_row.total, 'description', 'Recognize earned school fee income')
+      ),
+      invoice_row.term_id
+    );
+    recognized_count := recognized_count + 1;
+  END LOOP;
+
+  FOR invoice_row IN
+    SELECT payment.id, payment.receipt_number, payment.term_id,
+      sum(line.credit_amount)::numeric(14, 2) AS deferred_amount
+    FROM public.payments AS payment
+    JOIN public.terms AS term
+      ON term.id = payment.term_id
+      AND term.school_id = payment.school_id
+    JOIN public.financial_transactions AS transaction
+      ON transaction.school_id = payment.school_id
+      AND transaction.source_module = 'fees_module'
+      AND transaction.source_record_id = payment.id
+      AND transaction.posting_status = 'posted'
+    JOIN public.journal_entry_lines AS line
+      ON line.journal_entry_id = transaction.journal_entry_id
+      AND line.credit_amount > 0
+    JOIN public.chart_of_accounts AS account
+      ON account.id = line.account_id
+      AND account.account_code = '2210'
+    WHERE payment.school_id = _school_id
+      AND NOT payment.is_reversed
+      AND term.opening_date <= coalesce(_earned_through, current_date)
+      AND NOT EXISTS (
+        SELECT 1
+        FROM public.financial_transactions AS recognition
+        WHERE recognition.school_id = payment.school_id
+          AND recognition.source_module = 'fee_advance_recognition'
+          AND recognition.source_record_id = payment.id
+      )
+    GROUP BY payment.id, payment.receipt_number, payment.term_id
+  LOOP
+    PERFORM public.post_financial_transaction(
+      _school_id,
+      'fee_advance_recognition',
+      invoice_row.id,
+      coalesce(_earned_through, current_date),
+      'Recognize advance fee receipt ' || invoice_row.receipt_number,
+      NULL,
+      jsonb_build_array(
+        jsonb_build_object('account_code', '2210', 'debit', invoice_row.deferred_amount,
+          'credit', 0, 'description', 'Release deferred school fees'),
+        jsonb_build_object('account_code', '4100', 'debit', 0,
+          'credit', invoice_row.deferred_amount, 'description', 'Recognize earned school fee income')
       ),
       invoice_row.term_id
     );

@@ -612,6 +612,7 @@ export function FinancePage({
       setInvDue("");
       void qc.invalidateQueries({ queryKey: ["invoices", schoolId] });
       void qc.invalidateQueries({ queryKey: ["ledger", schoolId] });
+      void qc.invalidateQueries({ queryKey: ["journal-entries", schoolId] });
     },
     onError: (e: Error) => toast.error("Could not issue the invoice.", { description: e.message }),
   });
@@ -667,6 +668,7 @@ export function FinancePage({
       setInvSelected([]);
       void qc.invalidateQueries({ queryKey: ["invoices", schoolId] });
       void qc.invalidateQueries({ queryKey: ["ledger", schoolId] });
+      void qc.invalidateQueries({ queryKey: ["journal-entries", schoolId] });
     },
     onError: (e: Error) => toast.error("Bulk invoicing stopped.", { description: e.message }),
   });
@@ -692,6 +694,7 @@ export function FinancePage({
       setEditInvoice(null);
       void qc.invalidateQueries({ queryKey: ["invoices", schoolId] });
       void qc.invalidateQueries({ queryKey: ["ledger", schoolId] });
+      void qc.invalidateQueries({ queryKey: ["journal-entries", schoolId] });
     },
     onError: (e: Error) => toast.error("Invoice could not be updated.", { description: e.message }),
   });
@@ -789,7 +792,7 @@ export function FinancePage({
       (payStream === "all" || learner.current_stream_id === payStream),
   );
 
-  const deletePayment = useMutation({
+  const rollbackPayment = useMutation({
     mutationFn: async (paymentId: string) => {
       const { data, error } = await supabase
         .from("payments")
@@ -805,29 +808,12 @@ export function FinancePage({
       setReceipt(null);
       void qc.invalidateQueries({ queryKey: ["payments", schoolId] });
       void qc.invalidateQueries({ queryKey: ["ledger", schoolId] });
+      void qc.invalidateQueries({ queryKey: ["journal-entries", schoolId] });
       void qc.invalidateQueries({ queryKey: ["dashboard-fees", schoolId] });
       void qc.invalidateQueries({ queryKey: ["dashboard", schoolId] });
     },
-    onError: (e: Error) => toast.error("Payment could not be reversed.", { description: e.message }),
-  });
-
-  const rollbackPayment = useMutation({
-    mutationFn: async (paymentId: string) => {
-      const { error } = await supabase
-        .from("payments")
-        .update({ is_reversed: true })
-        .eq("id", paymentId)
-        .eq("school_id", schoolId);
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      toast.success("Transaction rolled back.");
-      setReceipt(null);
-      void qc.invalidateQueries({ queryKey: ["payments", schoolId] });
-      void qc.invalidateQueries({ queryKey: ["ledger", schoolId] });
-    },
     onError: (e: Error) =>
-      toast.error("Transaction could not be rolled back.", { description: e.message }),
+      toast.error("Payment could not be reversed.", { description: e.message }),
   });
 
   function viewPayment(payment: PayRow) {
@@ -891,6 +877,7 @@ export function FinancePage({
       setPayer("");
       void qc.invalidateQueries({ queryKey: ["payments", schoolId] });
       void qc.invalidateQueries({ queryKey: ["ledger", schoolId] });
+      void qc.invalidateQueries({ queryKey: ["journal-entries", schoolId] });
       void qc.invalidateQueries({ queryKey: ["dashboard-fees", schoolId] });
       void qc.invalidateQueries({ queryKey: ["dashboard", schoolId] });
     },
@@ -1052,14 +1039,18 @@ export function FinancePage({
             variant="ghost"
             size="sm"
             onClick={() => {
-              if (window.confirm(`Void invoice ${r.invoice_number}? A posted invoice will be reversed.`))
+              if (
+                window.confirm(
+                  `Void invoice ${r.invoice_number}? A posted invoice will be reversed.`,
+                )
+              )
                 deleteInvoice.mutate(r.id);
             }}
             title="Void invoice"
             aria-label={`Void invoice ${r.invoice_number}`}
           >
-            <Trash2 className="size-4 text-destructive" />{" "}
-            <span className="hidden lg:inline">Delete</span>
+            <RotateCcw className="size-4 text-destructive" />{" "}
+            <span className="hidden lg:inline">Void</span>
           </Button>
         </div>
       ),
@@ -1130,21 +1121,6 @@ export function FinancePage({
           >
             <RotateCcw className="size-4 text-amber-600" />
             <span className="hidden lg:inline">Rollback</span>
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={r.is_reversed || deletePayment.isPending}
-            onClick={() => {
-              if (window.confirm(`Reverse receipt ${r.receipt_number}? This action is recorded in the ledger.`))
-                deletePayment.mutate(r.id);
-            }}
-            title="Reverse payment"
-            aria-label={`Reverse payment ${r.receipt_number}`}
-          >
-            <RotateCcw className="size-4 text-destructive" />
-            <span className="hidden lg:inline">Reverse</span>
           </Button>
         </div>
       ),

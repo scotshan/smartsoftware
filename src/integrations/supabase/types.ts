@@ -832,7 +832,7 @@ export type Database = {
         Row: { id: string; school_id: string; entry_number: string; entry_date: string; term_id: string | null; academic_year_id: string | null; source: string; source_reference_id: string | null; narration: string; status: string; created_by: string | null; posted_by: string | null; posted_at: string | null; reversed_by_entry_id: string | null; financial_transaction_id: string | null; created_at: string; updated_at: string };
         Insert: { id?: string; school_id: string; entry_number: string; entry_date?: string; term_id?: string | null; academic_year_id?: string | null; source?: string; source_reference_id?: string | null; narration: string; status?: string; created_by?: string | null; posted_by?: string | null; posted_at?: string | null; reversed_by_entry_id?: string | null; financial_transaction_id?: string | null; created_at?: string; updated_at?: string };
         Update: { id?: string; school_id?: string; entry_number?: string; entry_date?: string; term_id?: string | null; academic_year_id?: string | null; source?: string; source_reference_id?: string | null; narration?: string; status?: string; created_by?: string | null; posted_by?: string | null; posted_at?: string | null; reversed_by_entry_id?: string | null; financial_transaction_id?: string | null; created_at?: string; updated_at?: string };
-        Relationships: [{ foreignKeyName: "journal_entries_financial_transaction_fkey"; columns: ["financial_transaction_id"]; isOneToOne: false; referencedRelation: "financial_transactions"; referencedColumns: ["id"] }, { foreignKeyName: "journal_entries_school_id_fkey"; columns: ["school_id"]; isOneToOne: false; referencedRelation: "schools"; referencedColumns: ["id"] }];
+        Relationships: [{ foreignKeyName: "journal_entries_financial_transaction_fkey"; columns: ["financial_transaction_id"]; isOneToOne: true; referencedRelation: "financial_transactions"; referencedColumns: ["id"] }, { foreignKeyName: "journal_entries_school_id_fkey"; columns: ["school_id"]; isOneToOne: false; referencedRelation: "schools"; referencedColumns: ["id"] }];
       };
       journal_entry_lines: {
         Row: { id: string; school_id: string; journal_entry_id: string; account_id: string; debit_amount: number; credit_amount: number; description: string | null; department_id: string | null; cost_center_id: string | null };
@@ -2603,6 +2603,7 @@ export type Database = {
       next_journal_entry_number: { Args: { _school_id: string }; Returns: string };
       post_journal_entry: { Args: { _journal_entry_id: string }; Returns: Database["public"]["Tables"]["journal_entries"]["Row"] };
       post_financial_transaction: { Args: { _description: string; _lines: Json; _payment_method: string | null; _school_id: string; _source_module: string; _source_record_id: string | null; _term_id?: string | null; _transaction_date: string | null }; Returns: string };
+      recognize_earned_school_fees: { Args: { _earned_through?: string; _school_id: string }; Returns: number };
       reverse_journal_entry: { Args: { _journal_entry_id: string; _narration?: string }; Returns: Database["public"]["Tables"]["journal_entries"]["Row"] };
       seed_school_chart_of_accounts: { Args: { _school_id: string }; Returns: number };
     };

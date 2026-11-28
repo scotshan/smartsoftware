@@ -54,7 +54,6 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useSchool } from "@/hooks/use-school";
-import { PlatformConfirmDialog } from "@/components/platform-confirm-dialog";
 import { downloadCsv } from "@/lib/csv";
 import { formatDate, formatKES } from "@/lib/format";
 import { postJournalEntry } from "@/lib/general-ledger";
@@ -76,7 +75,6 @@ export function GeneralLedgerPage() {
   const schoolId = school.schoolId!;
   const qc = useQueryClient();
   const [entryOpen, setEntryOpen] = useState(false);
-  const [clearLedgerOpen, setClearLedgerOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [viewAccount, setViewAccount] = useState<ChartAccount | null>(null);
   const [editAccount, setEditAccount] = useState<ChartAccount | null>(null);
@@ -145,20 +143,6 @@ export function GeneralLedgerPage() {
       void qc.invalidateQueries({ queryKey: ["chart-of-accounts", schoolId] });
     },
     onError: (e: Error) => toast.error("Could not seed accounts", { description: e.message }),
-  });
-  const clearLedger = useMutation({
-    mutationFn: async () => {
-      const { error } = await supabase.rpc("clear_school_journal", {
-        _school_id: schoolId,
-      });
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      toast.success("The school journal was cleared.");
-      setClearLedgerOpen(false);
-      void qc.invalidateQueries({ queryKey: ["journal-entries", schoolId] });
-    },
-    onError: (e: Error) => toast.error("Could not clear the journal", { description: e.message }),
   });
   const addAccount = useMutation({
     mutationFn: async () => {
@@ -299,8 +283,9 @@ export function GeneralLedgerPage() {
         .reduce((sum, line) => sum + Number(line.credit_amount), 0),
     }))
     .filter((account) => account.debit || account.credit);
-  const cashAccount = trial.find((account) => account.account_code === "1100");
-  const cashBookBalance = (cashAccount?.debit ?? 0) - (cashAccount?.credit ?? 0);
+  const cashBookBalance = trial
+    .filter((account) => account.account_code.startsWith("11"))
+    .reduce((balance, account) => balance + account.debit - account.credit, 0);
   const latestReconciliation = reconciliations.data?.[0];
   const reconciliationDifference = latestReconciliation
     ? Number(latestReconciliation.statement_balance) - cashBookBalance
@@ -322,7 +307,8 @@ export function GeneralLedgerPage() {
             <div>
               <p className="font-semibold">Ledger actions</p>
               <p className="mt-0.5 text-sm text-muted-foreground">
-                Set up accounts, edit the CBC account list, or clear journal records.
+                Set up accounts and manage the chart. Posted journal history is retained and reversed, never
+                cleared.
               </p>
             </div>
           </div>
@@ -336,13 +322,6 @@ export function GeneralLedgerPage() {
               onClick={() => document.getElementById("chart-of-accounts")?.scrollIntoView({ behavior: "smooth" })}
             >
               <Pencil className="mr-2 size-4" /> Edit CBC accounts
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => setClearLedgerOpen(true)}
-              disabled={clearLedger.isPending}
-            >
-              <Trash2 className="mr-2 size-4" /> Clear ledger
             </Button>
           </div>
         </CardContent>
@@ -645,15 +624,6 @@ export function GeneralLedgerPage() {
           </Tabs>
         </CardContent>
       </Card>
-      <PlatformConfirmDialog
-        open={clearLedgerOpen}
-        onOpenChange={setClearLedgerOpen}
-        title="Clear the entire school ledger?"
-        description="This permanently deletes all journal entries and their lines for this school. Invoices, payments, inventory records and chart-of-accounts definitions will remain unchanged."
-        confirmation="CLEAR LEDGER"
-        confirmLabel={clearLedger.isPending ? "Clearing..." : "Clear ledger"}
-        onConfirm={() => clearLedger.mutate()}
-      />
     </div>
   );
 }

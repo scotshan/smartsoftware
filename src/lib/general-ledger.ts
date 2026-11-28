@@ -29,7 +29,9 @@ export async function postJournalEntry(input: {
         (line.debit === 0) === (line.credit === 0),
     )
   ) {
-    throw new Error("Each journal line must contain one non-negative amount to two decimal places.");
+    throw new Error(
+      "Each journal line must contain one non-negative amount to two decimal places.",
+    );
   }
 
   const debit = input.lines.reduce((sum, line) => sum + line.debit, 0);
@@ -51,7 +53,9 @@ export async function postJournalEntry(input: {
     .eq("school_id", input.schoolId)
     .in("id", accountIds);
   if (accountsError) throw accountsError;
-  const accountCodes = new Map((accounts ?? []).map((account) => [account.id, account.account_code]));
+  const accountCodes = new Map(
+    (accounts ?? []).map((account) => [account.id, account.account_code]),
+  );
   if (accountCodes.size !== accountIds.length) {
     throw new Error("Journal entry contains an account that does not belong to this school.");
   }
@@ -68,16 +72,19 @@ export async function postJournalEntry(input: {
     };
   });
 
-  const { data: transactionId, error: postError } = await supabase.rpc("post_financial_transaction", {
-    _school_id: input.schoolId,
-    _source_module: input.source,
-    _source_record_id: input.sourceReferenceId ?? null,
-    _transaction_date: input.entryDate ?? new Date().toISOString().slice(0, 10),
-    _description: input.narration.trim(),
-    _payment_method: null,
-    _lines: transactionLines,
-    _term_id: input.termId ?? null,
-  });
+  const { data: transactionId, error: postError } = await supabase.rpc(
+    "post_financial_transaction",
+    {
+      _school_id: input.schoolId,
+      _source_module: input.source,
+      _source_record_id: input.sourceReferenceId ?? null,
+      _transaction_date: input.entryDate ?? new Date().toISOString().slice(0, 10),
+      _description: input.narration.trim(),
+      _payment_method: null,
+      _lines: transactionLines,
+      _term_id: input.termId ?? null,
+    },
+  );
   if (postError) throw postError;
 
   const { data: entry, error: entryError } = await supabase
