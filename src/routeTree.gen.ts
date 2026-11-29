@@ -32,6 +32,7 @@ import { Route as AuthenticatedFinanceFeeStructureRouteImport } from './routes/_
 import { Route as AuthenticatedFinanceGeneralLedgerRouteImport } from './routes/_authenticated/finance-general-ledger'
 import { Route as AuthenticatedFinanceInventoryRouteImport } from './routes/_authenticated/finance-inventory'
 import { Route as AuthenticatedFinanceInvoicesRouteImport } from './routes/_authenticated/finance-invoices'
+import { Route as AuthenticatedFinanceOverviewRouteImport } from './routes/_authenticated/finance-overview'
 import { Route as AuthenticatedFinancePaymentSettingsRouteImport } from './routes/_authenticated/finance-payment-settings'
 import { Route as AuthenticatedFinancePaymentsRouteImport } from './routes/_authenticated/finance-payments'
 import { Route as AuthenticatedFinanceStatementsRouteImport } from './routes/_authenticated/finance-statements'
@@ -209,6 +210,12 @@ const AuthenticatedFinanceInvoicesRoute =
   AuthenticatedFinanceInvoicesRouteImport.update({
     id: '/finance-invoices',
     path: '/finance-invoices',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedFinanceOverviewRoute =
+  AuthenticatedFinanceOverviewRouteImport.update({
+    id: '/finance-overview',
+    path: '/finance-overview',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedFinancePaymentSettingsRoute =
@@ -532,6 +539,7 @@ export interface FileRoutesByFullPath {
   '/finance-general-ledger': typeof AuthenticatedFinanceGeneralLedgerRoute
   '/finance-inventory': typeof AuthenticatedFinanceInventoryRoute
   '/finance-invoices': typeof AuthenticatedFinanceInvoicesRoute
+  '/finance-overview': typeof AuthenticatedFinanceOverviewRoute
   '/finance-payment-settings': typeof AuthenticatedFinancePaymentSettingsRoute
   '/finance-payments': typeof AuthenticatedFinancePaymentsRoute
   '/finance-statements': typeof AuthenticatedFinanceStatementsRoute
@@ -609,6 +617,7 @@ export interface FileRoutesByTo {
   '/finance-general-ledger': typeof AuthenticatedFinanceGeneralLedgerRoute
   '/finance-inventory': typeof AuthenticatedFinanceInventoryRoute
   '/finance-invoices': typeof AuthenticatedFinanceInvoicesRoute
+  '/finance-overview': typeof AuthenticatedFinanceOverviewRoute
   '/finance-payment-settings': typeof AuthenticatedFinancePaymentSettingsRoute
   '/finance-payments': typeof AuthenticatedFinancePaymentsRoute
   '/finance-statements': typeof AuthenticatedFinanceStatementsRoute
@@ -687,6 +696,7 @@ export interface FileRoutesById {
   '/_authenticated/finance-general-ledger': typeof AuthenticatedFinanceGeneralLedgerRoute
   '/_authenticated/finance-inventory': typeof AuthenticatedFinanceInventoryRoute
   '/_authenticated/finance-invoices': typeof AuthenticatedFinanceInvoicesRoute
+  '/_authenticated/finance-overview': typeof AuthenticatedFinanceOverviewRoute
   '/_authenticated/finance-payment-settings': typeof AuthenticatedFinancePaymentSettingsRoute
   '/_authenticated/finance-payments': typeof AuthenticatedFinancePaymentsRoute
   '/_authenticated/finance-statements': typeof AuthenticatedFinanceStatementsRoute
@@ -766,6 +776,7 @@ export interface FileRouteTypes {
     | '/finance-general-ledger'
     | '/finance-inventory'
     | '/finance-invoices'
+    | '/finance-overview'
     | '/finance-payment-settings'
     | '/finance-payments'
     | '/finance-statements'
@@ -843,6 +854,7 @@ export interface FileRouteTypes {
     | '/finance-general-ledger'
     | '/finance-inventory'
     | '/finance-invoices'
+    | '/finance-overview'
     | '/finance-payment-settings'
     | '/finance-payments'
     | '/finance-statements'
@@ -920,6 +932,7 @@ export interface FileRouteTypes {
     | '/_authenticated/finance-general-ledger'
     | '/_authenticated/finance-inventory'
     | '/_authenticated/finance-invoices'
+    | '/_authenticated/finance-overview'
     | '/_authenticated/finance-payment-settings'
     | '/_authenticated/finance-payments'
     | '/_authenticated/finance-statements'
@@ -1144,6 +1157,13 @@ declare module '@tanstack/react-router' {
       path: '/finance-invoices'
       fullPath: '/finance-invoices'
       preLoaderRoute: typeof AuthenticatedFinanceInvoicesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/finance-overview': {
+      id: '/_authenticated/finance-overview'
+      path: '/finance-overview'
+      fullPath: '/finance-overview'
+      preLoaderRoute: typeof AuthenticatedFinanceOverviewRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/finance-payment-settings': {
@@ -1635,6 +1655,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedFinanceGeneralLedgerRoute: typeof AuthenticatedFinanceGeneralLedgerRoute
   AuthenticatedFinanceInventoryRoute: typeof AuthenticatedFinanceInventoryRoute
   AuthenticatedFinanceInvoicesRoute: typeof AuthenticatedFinanceInvoicesRoute
+  AuthenticatedFinanceOverviewRoute: typeof AuthenticatedFinanceOverviewRoute
   AuthenticatedFinancePaymentSettingsRoute: typeof AuthenticatedFinancePaymentSettingsRoute
   AuthenticatedFinancePaymentsRoute: typeof AuthenticatedFinancePaymentsRoute
   AuthenticatedFinanceStatementsRoute: typeof AuthenticatedFinanceStatementsRoute
@@ -1689,6 +1710,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
     AuthenticatedFinanceGeneralLedgerRoute,
   AuthenticatedFinanceInventoryRoute: AuthenticatedFinanceInventoryRoute,
   AuthenticatedFinanceInvoicesRoute: AuthenticatedFinanceInvoicesRoute,
+  AuthenticatedFinanceOverviewRoute: AuthenticatedFinanceOverviewRoute,
   AuthenticatedFinancePaymentSettingsRoute:
     AuthenticatedFinancePaymentSettingsRoute,
   AuthenticatedFinancePaymentsRoute: AuthenticatedFinancePaymentsRoute,
